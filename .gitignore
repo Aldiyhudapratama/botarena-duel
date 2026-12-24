@@ -1,0 +1,12 @@
+out/
+output/
+node_modules/
+.DS_Store
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+wallet.json
+.bot-state.json
