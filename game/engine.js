@@ -335,8 +335,15 @@
   }
 
   // A full duel: same 30 orders twice, seats swapped in leg 2.
+  var SEED_LIMIT = 1000000000;
+  function clampSeed(seed) {
+    seed = Math.trunc(Number(seed));
+    if (!Number.isFinite(seed)) return 0;
+    return Math.max(-SEED_LIMIT, Math.min(SEED_LIMIT, seed));
+  }
+
   function runDuel(seed, specA, specB) {
-    seed = Math.trunc(Number(seed)) || 0;
+    seed = clampSeed(seed);
     var a = resolveBot(specA), b = resolveBot(specB);
     var orders = generateOrders(seed);
     var leg1 = playLeg(seed, orders, a, b, 1);
@@ -362,7 +369,9 @@
 
   // Round-robin: every pair, both seat orders, over the given seeds.
   function leaderboard(seeds) {
-    seeds = seeds && seeds.length ? seeds : [42];
+    /* Cap the seed list: round-robin cost grows linearly per seed, so an
+       unbounded pasted list would freeze the page. */
+    seeds = seeds && seeds.length ? seeds.slice(0, 20).map(clampSeed) : [42];
     var table = {};
     BOTS.forEach(function (bot) {
       table[bot.id] = { id: bot.id, name: bot.name, color: bot.color,
@@ -408,6 +417,7 @@
   // Version X vs version Y of one bot, against the same opponents on the
   // same seeds. Lists every order whose outcome changed between versions.
   function compareVersions(baseId, versionX, versionY, opponentIds, seeds) {
+    seeds = (seeds && seeds.length ? seeds : [42]).slice(0, 20).map(clampSeed);
     var rows = [], changed = [];
     var totalX = 0, totalY = 0, winsX = 0, winsY = 0, duels = 0;
     opponentIds.forEach(function (opp) {
@@ -456,7 +466,7 @@
     START_CAPACITY: START_CAPACITY,
     COST_PER_UNIT: COST_PER_UNIT,
     BOTS: BOTS, botById: botById, resolveBot: resolveBot,
-    generateOrders: generateOrders, runDuel: runDuel,
+    generateOrders: generateOrders, runDuel: runDuel, clampSeed: clampSeed,
     leaderboard: leaderboard, compareVersions: compareVersions,
     logHash: logHash, explain: explain, validBid: validBid
   };

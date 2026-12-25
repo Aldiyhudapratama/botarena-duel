@@ -101,7 +101,7 @@
         <div><label for="selA">Bot A</label><select id="selA"></select></div>
         <div><label for="selB">Bot B</label><select id="selB"></select></div>
         <div><label for="seedInput">Seed</label>
-          <input id="seedInput" type="number" value="42" style="width:110px"></div>
+          <input id="seedInput" type="number" value="42" min="-1000000000" max="1000000000" style="width:110px"></div>
         <button class="act" id="btnNewDuel">New duel</button>
         <span class="meta" id="arenaStatus"></span>
       </div>
@@ -136,7 +136,7 @@
         <div><label for="repA">Bot A</label><select id="repA"></select></div>
         <div><label for="repB">Bot B</label><select id="repB"></select></div>
         <div><label for="repSeed">Seed</label>
-          <input id="repSeed" type="number" value="42" style="width:110px"></div>
+          <input id="repSeed" type="number" value="42" min="-1000000000" max="1000000000" style="width:110px"></div>
         <button class="act" id="btnLoadReplay">Open replay</button>
         <span class="meta">Any finished duel re-opens from its seed alone — the log is rebuilt deterministically.</span>
       </div>
@@ -266,10 +266,27 @@ var BA = window.BotArena;
 var $ = function (id) { return document.getElementById(id); };
 var params = new URLSearchParams(location.search);
 
+/* Escape anything that could come from an imported log or the URL before
+   it reaches innerHTML. Imported JSON is untrusted input: a crafted
+   hash/bot name must render as text, never as markup. */
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, function (ch) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  });
+}
+/* Seeds are bounded so a pasted list cannot freeze the tab: at most
+   MAX_SEEDS entries, each clamped to a sane integer range. */
+var MAX_SEEDS = 20, SEED_LIMIT = 1000000000;
+function clampSeed(n) {
+  n = Math.trunc(Number(n));
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-SEED_LIMIT, Math.min(SEED_LIMIT, n));
+}
+
 function botOptions(select, selected) {
   select.innerHTML = BA.BOTS.map(function (b) {
-    return '<option value="' + b.id + '"' + (b.id === selected ? " selected" : "") +
-           '>' + b.name + "</option>";
+    return '<option value="' + esc(b.id) + '"' + (b.id === selected ? " selected" : "") +
+           '>' + esc(b.name) + "</option>";
   }).join("");
 }
 function botName(spec) {
@@ -281,12 +298,13 @@ function botColor(spec) {
   return b ? b.color : "#9aa6c7";
 }
 function badgeHtml(log) {
-  return '<span class="pill">seed <b>' + log.seed + '</b></span>' +
-         '<span class="pill">duel-log hash <b>' + log.hash + "</b></span>";
+  return '<span class="pill">seed <b>' + esc(log.seed) + '</b></span>' +
+         '<span class="pill">duel-log hash <b>' + esc(log.hash) + "</b></span>";
 }
 function parseSeeds(text, fallback) {
   var seeds = String(text).split(",").map(function (s) { return parseInt(s.trim(), 10); })
-    .filter(function (n) { return Number.isFinite(n); });
+    .filter(function (n) { return Number.isFinite(n); })
+    .slice(0, MAX_SEEDS).map(clampSeed);
   return seeds.length ? seeds : fallback;
 }
 
@@ -331,8 +349,8 @@ function renderViewer(log, step, els) {
     el.className = "botcard" + (won ? " winner" : "");
     el.innerHTML =
       '<div class="seat">Seat ' + seat + " · leg " + leg + " of 2</div>" +
-      '<div class="name"><span class="dot" style="background:' + botColor(spec) + '"></span>' +
-        botName(spec) + ' <span class="meta">' + spec.split("@")[1] + "</span></div>" +
+      '<div class="name"><span class="dot" style="background:' + esc(botColor(spec)) + '"></span>' +
+        esc(botName(spec)) + ' <span class="meta">' + esc(spec.split("@")[1] || "") + "</span></div>" +
       (bid === undefined
         ? '<div class="bid pass">sealed bid…</div>'
         : bid === null
@@ -340,7 +358,7 @@ function renderViewer(log, step, els) {
           : '<div class="bid">' + bid + ' <span class="meta">pts</span></div>') +
       '<div class="meta">capacity left: <b>' + capAfter[seat] + "</b> / " + BA.START_CAPACITY + "</div>" +
       '<div class="bar"><i style="width:' + (capAfter[seat] / BA.START_CAPACITY * 100) +
-        "%;background:" + botColor(spec) + '"></i></div>' +
+        "%;background:" + esc(botColor(spec)) + '"></i></div>' +
       '<div class="meta">running score (both legs)</div>' +
       '<div class="score">' + duelScore + "</div>" +
       (won ? '<div class="win">▲ won this order (+' + current.profit + ")</div>" : "");
@@ -351,8 +369,8 @@ function renderViewer(log, step, els) {
       ? "Draw " + log.totals.A + "–" + log.totals.B
       : botName(log.winner === "A" ? log.botA : log.botB) + " wins " +
         log.totals.A + "–" + log.totals.B;
-    els.order.innerHTML = '<div class="meta">DUEL FINISHED</div><div class="big">' + verdict + "</div>" +
-      '<div class="meta">seed ' + log.seed + " · hash " + log.hash + "</div>";
+    els.order.innerHTML = '<div class="meta">DUEL FINISHED</div><div class="big">' + esc(verdict) + "</div>" +
+      '<div class="meta">seed ' + esc(log.seed) + " · hash " + esc(log.hash) + "</div>";
     els.reason.textContent = "Final: " + botName(log.botA) + " " + log.totals.A +
       " vs " + botName(log.botB) + " " + log.totals.B + ". " +
       (log.winner === "draw" ? "Equal totals — a draw." :
@@ -365,7 +383,7 @@ function renderViewer(log, step, els) {
       '<div>price ceiling <b>' + o.ceiling + "</b> pts</div>" +
       '<div class="meta">cost ' + o.cost + " pts (3/unit) · valid bid " +
         (o.cost + 1) + "–" + o.ceiling + "</div>" +
-      '<div class="meta" style="margin-top:6px">seed ' + log.seed + " · hash " + log.hash + "</div>";
+      '<div class="meta" style="margin-top:6px">seed ' + esc(log.seed) + " · hash " + esc(log.hash) + "</div>";
     els.reason.textContent = current
       ? "Order " + (current.orderIndex + 1) + " (leg " + current.leg + "): " + current.reason
       : "Both bids are sealed. Step forward to reveal order 1.";
@@ -388,9 +406,9 @@ function historyRows(log, step) {
       (e.bidA === null ? "pass" : e.bidA) + "</td><td>" +
       (e.bidB === null ? "pass" : e.bidB) + "</td><td>" +
       (e.winnerSeat === null ? "—" :
-        '<span class="win">' + (e.winnerSeat === "A" ? seatAName : seatBName) + "</span>") +
+        '<span class="win">' + esc(e.winnerSeat === "A" ? seatAName : seatBName) + "</span>") +
       "</td><td>" + (e.winnerSeat === null ? "—" : "+" + e.profit) +
-      '</td><td style="text-align:left" class="meta">' + e.reason + "</td></tr>";
+      '</td><td style="text-align:left" class="meta">' + esc(e.reason) + "</td></tr>";
   });
   return html;
 }
@@ -399,7 +417,7 @@ function historyRows(log, step) {
 var duel = null, arenaStep = 0, playing = null;
 var arenaEls = null;
 function newDuel(step) {
-  duel = BA.runDuel(parseInt($("seedInput").value, 10) || 0, $("selA").value, $("selB").value);
+  duel = BA.runDuel(clampSeed($("seedInput").value), $("selA").value, $("selB").value);
   $("duelBadge").innerHTML = badgeHtml(duel);
   $("arenaStatus").textContent = botName(duel.botA) + " vs " + botName(duel.botB) +
     " · press Play or step through all 60 orders (30 + seat-swapped rematch)";
@@ -419,7 +437,7 @@ function stopPlay() {
 /* ----- replay state ----- */
 var replayLog = null, replayStep = 0, replayEls = null;
 function loadReplay(step) {
-  replayLog = BA.runDuel(parseInt($("repSeed").value, 10) || 0, $("repA").value, $("repB").value);
+  replayLog = BA.runDuel(clampSeed($("repSeed").value), $("repA").value, $("repB").value);
   $("replayBadge").innerHTML = badgeHtml(replayLog) +
     '<span class="pill">final <b>' + replayLog.totals.A + "–" + replayLog.totals.B + "</b></span>";
   setReplayStep(step || 0);
@@ -440,7 +458,7 @@ function runLeague() {
     "<th>Draws</th><th>Losses</th><th>League points</th><th>Avg score</th></tr>" +
     rows.map(function (r, i) {
       return "<tr><td>" + (i + 1) + '</td><td style="text-align:left">' +
-        '<span class="dot" style="background:' + r.color + '"></span><b>' + r.name +
+        '<span class="dot" style="background:' + esc(r.color) + '"></span><b>' + esc(r.name) +
         "</b></td><td>" + r.played + "</td><td>" + r.wins + "</td><td>" + r.draws +
         "</td><td>" + r.losses + "</td><td><b>" + r.points + "</b></td><td>" +
         r.avgScore.toFixed(1) + "</td></tr>";
@@ -455,9 +473,9 @@ function runCompare() {
   var cmp = BA.compareVersions(base, "v1", "v2", opps, seeds);
   var diffCls = cmp.diff > 0 ? "diff-pos" : cmp.diff < 0 ? "diff-neg" : "";
   $("compareSummary").innerHTML =
-    '<span class="pill">' + botName(base) + ' v1 total <b>' + cmp.totalX + "</b> · " +
+    '<span class="pill">' + esc(botName(base)) + ' v1 total <b>' + cmp.totalX + "</b> · " +
       cmp.winsX + "/" + cmp.duels + ' duel wins</span>' +
-    '<span class="pill">' + botName(base) + ' v2 total <b>' + cmp.totalY + "</b> · " +
+    '<span class="pill">' + esc(botName(base)) + ' v2 total <b>' + cmp.totalY + "</b> · " +
       cmp.winsY + "/" + cmp.duels + " duel wins</span>" +
     '<span class="pill">difference (v2 − v1) <b class="' + diffCls + '">' +
       (cmp.diff > 0 ? "+" : "") + cmp.diff + "</b></span>" +
@@ -466,19 +484,19 @@ function runCompare() {
     "<tr><th style='text-align:left'>Opponent</th><th>Seed</th><th>v1 score</th>" +
     "<th>opp vs v1</th><th>v2 score</th><th>opp vs v2</th><th>Diff</th><th>Hashes (v1 / v2)</th></tr>" +
     cmp.rows.map(function (r) {
-      return '<tr><td style="text-align:left">' + botName(r.opponent) + "</td><td>" + r.seed +
+      return '<tr><td style="text-align:left">' + esc(botName(r.opponent)) + "</td><td>" + r.seed +
         "</td><td>" + r.scoreX + "</td><td>" + r.oppX + "</td><td>" + r.scoreY +
         "</td><td>" + r.oppY + '</td><td class="' +
         (r.diff > 0 ? "diff-pos" : r.diff < 0 ? "diff-neg" : "") + '">' +
         (r.diff > 0 ? "+" : "") + r.diff + '</td><td class="meta">' +
-        r.hashX + " / " + r.hashY + "</td></tr>";
+        esc(r.hashX) + " / " + esc(r.hashY) + "</td></tr>";
     }).join("");
   $("changedTable").innerHTML =
     "<tr><th style='text-align:left'>Opponent</th><th>Seed</th><th>Leg</th><th>Order</th>" +
     "<th>Size</th><th>Ceiling</th><th>v1 bid</th><th>v2 bid</th><th>opp bid (v1→v2)</th>" +
     "<th>v1 result</th><th>v2 result</th></tr>" +
     (cmp.changed.length ? cmp.changed.map(function (c) {
-      return '<tr><td style="text-align:left">' + botName(c.opponent) + "</td><td>" + c.seed +
+      return '<tr><td style="text-align:left">' + esc(botName(c.opponent)) + "</td><td>" + c.seed +
         "</td><td>" + c.leg + "</td><td>" + (c.orderIndex + 1) + "</td><td>" + c.size +
         "</td><td>" + c.ceiling + "</td><td>" + (c.bidX === null ? "pass" : c.bidX) +
         "</td><td>" + (c.bidY === null ? "pass" : c.bidY) + "</td><td>" +
@@ -498,16 +516,25 @@ function exportLog() {
 function importLog() {
   try {
     var log = JSON.parse($("logJson").value);
-    if (log.schema !== "botarena/duel-log/v1") throw new Error("not a botarena/duel-log/v1 log");
+    if (!log || typeof log !== "object" || log.schema !== "botarena/duel-log/v1")
+      throw new Error("not a botarena/duel-log/v1 log");
+    /* Validate shape before touching the log: every field below is
+       attacker-controlled until the hash check passes. */
+    if (!Number.isFinite(Number(log.seed)) || typeof log.hash !== "string" ||
+        typeof log.botA !== "string" || typeof log.botB !== "string" ||
+        !Array.isArray(log.legs) || log.legs.length !== 2 ||
+        !log.legs.every(function (l) { return l && Array.isArray(l.events); }))
+      throw new Error("log fields are malformed (seed/hash/bots/legs)");
+    log.seed = clampSeed(log.seed);
     var recomputed = BA.logHash(log);
     var rebuilt = BA.runDuel(log.seed, log.botA, log.botB);
     var ok = recomputed === log.hash && rebuilt.hash === log.hash;
     $("importStatus").innerHTML = ok
-      ? '<span class="win">✓ Verified:</span> hash ' + log.hash +
-        " recomputes and rebuilding seed " + log.seed + " (" + log.botA + " vs " +
-        log.botB + ") reproduces the identical log. Loaded into Replay."
-      : '<span class="lose">✗ Hash mismatch:</span> log says ' + log.hash +
-        ", recomputed " + recomputed + ", rebuilt " + rebuilt.hash + ".";
+      ? '<span class="win">✓ Verified:</span> hash ' + esc(log.hash) +
+        " recomputes and rebuilding seed " + esc(log.seed) + " (" + esc(log.botA) + " vs " +
+        esc(log.botB) + ") reproduces the identical log. Loaded into Replay."
+      : '<span class="lose">✗ Hash mismatch:</span> log says ' + esc(log.hash) +
+        ", recomputed " + esc(recomputed) + ", rebuilt " + esc(rebuilt.hash) + ".";
     if (ok) {
       $("repSeed").value = log.seed;
       $("repA").value = log.botA.split("@")[0];
@@ -515,7 +542,7 @@ function importLog() {
       loadReplay(60);
     }
   } catch (err) {
-    $("importStatus").innerHTML = '<span class="lose">Import failed:</span> ' + err.message;
+    $("importStatus").innerHTML = '<span class="lose">Import failed:</span> ' + esc(err.message);
   }
 }
 
@@ -586,9 +613,9 @@ $("btnDownload").addEventListener("click", function () {
 });
 
 $("botList").innerHTML = "<strong>Built-in bots</strong>" + BA.BOTS.map(function (b) {
-  return '<div style="margin-top:6px"><span class="dot" style="background:' + b.color +
-    '"></span><b>' + b.name + '</b> <span class="meta">(' + b.id + "@v1/v2) — " +
-    b.tagline + "</span></div>";
+  return '<div style="margin-top:6px"><span class="dot" style="background:' + esc(b.color) +
+    '"></span><b>' + esc(b.name) + '</b> <span class="meta">(' + esc(b.id) + "@v1/v2) — " +
+    esc(b.tagline) + "</span></div>";
 }).join("");
 
 /* ----- initial state (URL params allow deep links & screenshots) ----- */
